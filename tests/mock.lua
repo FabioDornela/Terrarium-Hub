@@ -1,0 +1,44 @@
+-- Headless model. No Roblox or executor is started.
+local function signal()
+    local e={listeners={}}
+    function e:Connect(fn)
+        local c={fn=fn}
+        function c:Disconnect() self.fn=nil end
+        table.insert(self.listeners,c)
+        return c
+    end
+    function e:fire(...) for _,c in ipairs(self.listeners) do if c.fn then c.fn(...) end end end
+    return e
+end
+local function pair(x,y) return {X=x,Y=y} end
+local Vector2,UDim2,UDim,Color3={new=pair},{fromScale=pair,fromOffset=pair,new=pair},{new=pair},{fromRGB=pair}
+local Enum=setmetatable({},{__index=function() return setmetatable({},{__index=function(_,k)return k end}) end})
+local Instance={}
+local objects={}
+function Instance.new(kind)
+    local v={Visible=true,kind=kind,AbsoluteSize=pair(800,400),CanvasPosition=pair(0,0)}
+    for _,k in ipairs({"InputBegan","Destroying","Activated","FocusLost","changed"}) do v[k]=signal() end
+    function v:GetPropertyChangedSignal() return self.changed end
+    function v:ClearAllChildren() for _,o in ipairs(objects) do if o.Parent==self then o.Parent=nil end end end
+    function v:Destroy() self.Destroying:fire() self.Parent=nil end
+    function v:FindFirstChild(n)
+        for _,o in ipairs(objects) do if o.Parent==self and o.Name==n then return o end end
+    end
+    table.insert(objects,v)
+    return v
+end
+local root=Instance.new("PlayerGui")
+local us={InputBegan=signal(),InputChanged=signal(),InputEnded=signal(),WindowFocusReleased=signal()}
+function us:GetFocusedTextBox() return self.focus end
+local svc={UserInputService=us,RunService={Heartbeat=signal()},HttpService={},Players={LocalPlayer={DisplayName="Teste",WaitForChild=function()return root end}}}
+local game={GetService=function(_,k) return svc[k] end}
+local nObjects=0
+local function find(kind,t)
+    for i=#objects,nObjects+1,-1 do
+        local o=objects[i]
+        if o.kind==kind and o.Text==t and o.Parent then return o end
+    end
+    error("Controle ausente / "..t)
+end
+local function click(t) find("TextButton",t).Activated:fire() end
+

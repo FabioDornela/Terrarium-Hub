@@ -1,0 +1,89 @@
+local C={}
+function C.new()
+    return {keys={},pins={},values={},done={},flags={},scale=1,alpha=0.05,mode=2,goal=3000,lang="pt",theme=1}
+end
+function C.defaults()
+    return {version=1,current="Principal",profiles={Principal=C.new(),["Secundário"]=C.new()}}
+end
+function C.clean(raw)
+    if type(raw)~="table" then return nil end
+    local p=C.new()
+    local seen={}
+    for _,field in ipairs({"keys","pins","values","done","flags"}) do
+        local data=raw[field]
+        if type(data)=="table" then
+            for id,v in pairs(data) do
+                if type(id)=="string" and #id<=120 then
+                    if field=="keys" then
+                        if type(v)=="string" and #v<40 and v:match("^%w+$") and v~="Escape" and not seen[v] then
+                            p.keys[id]=v
+                            seen[v]=true
+                        end
+                    elseif field=="pins" then
+                        if type(v)=="table" and type(v.x)=="number" and type(v.y)=="number" then
+                            p.pins[id]={x=math.max(0,math.min(1,v.x)),y=math.max(0,math.min(1,v.y))}
+                        end
+                    elseif field=="values" then
+                        if type(v)=="string" and #v<256 then p.values[id]=v end
+                    elseif v==true then p[field][id]=true end
+                end
+            end
+        end
+    end
+    for k,range in pairs({scale={0.65,1},alpha={0,0.65},mode={1,3},theme={1,3}}) do
+        local n=tonumber(raw[k])
+        if n and n>=range[1] and n<=range[2] then p[k]=k=="mode" and math.floor(n) or n end
+    end
+    p.lang=raw.lang=="en" and "en" or "pt"
+    p.goal=raw.goal==2800 and 2800 or 3000
+    return p
+end
+function C.restore(raw)
+    if type(raw)~="table" or type(raw.profiles)~="table" or (raw.version or 1)~=1 then return nil end
+    local d={profiles={},version=1}
+    for name,v in pairs(raw.profiles) do
+        if type(name)=="string" and name:find("%S") and #name<=48 then d.profiles[name]=C.clean(v) end
+    end
+    d.current=d.profiles[raw.current] and raw.current or next(d.profiles)
+    if d.current then return d end
+end
+function C.input(p)
+    local k={held={},p=p}
+    function k:down(key,typing,blocked)
+        if typing or self.held[key] or key=="Unknown" then return end
+        self.held[key]=true
+        if self.capture then
+            local id=self.capture
+            self.capture=nil
+            if key=="Escape" then return "cancel" end
+            for other,v in pairs(self.p.keys) do
+                if key==v and other~=id then return "conflict",other end
+            end
+            self.p.keys[id]=key
+            return "bound",id
+        end
+        if not blocked then
+            for id,v in pairs(self.p.keys) do if v==key then return "run",id end end
+        end
+    end
+    function k:up(key) self.held[key]=nil end
+    return k
+end
+function C.toggle(map,id) map[id]=not map[id] or nil end
+function C.count(p)
+    local n=0
+    for i=1,39 do if p.done["s"..i] then n=n+1 end end
+    if n==39 and p.done.s40 then n=n+1 end
+    return n
+end
+function C.secret(p,i)
+    if i==40 and not p.done.s40 and (C.count(p)<39 or (tonumber(p.values.base) or 0)<2800) then return false end
+    C.toggle(p.done,"s"..i)
+    if i<40 and not p.done["s"..i] then p.done.s40=nil end
+    return true
+end
+function C.layout(w,h,scale)
+    return math.min(w,math.max(math.min(w,310),math.min(860,w-12)*scale)),
+           math.min(h,math.max(math.min(h,230),math.min(640,h-12)*scale))
+end
+return C
