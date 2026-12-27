@@ -1,8 +1,18 @@
-# Fontes e dependências
+# Source attribution for 1.3
 
-A implementação é própria. Nenhum código de terceiros, script vazado ou recurso gráfico externo foi incorporado. Nenhum componente de execução requer rede. O menu usa APIs do cliente Roblox, com armazenamento local opcional. Node monta o pacote. Fengari, MIT, foi usado somente como ferramenta local para executar os testes, sem redistribuição. https://github.com/fengari-lua/fengari
+src/Farm.lua contains the three upstream MIT license notices. build.cjs includes them in Farol.lua. No upstream script is fetched at runtime.
 
-## Revisão estática da pesquisa anterior
+| Project | Reviewed file and Git blob | Adaptation |
+|---|---|---|
+| [Corny](https://github.com/Urvoge/Corny/blob/main/games/BloxFruits.lua#L22259) | games/BloxFruits.lua, 47379fddbfc2a1965e28e54c064840e244841749 | nearestEnemy, local search radius and player exclusion |
+| [UnknownHub](https://github.com/UnknownHQ/UnknownHub/blob/main/Games/BloxFruits.luau#L6721) | Games/BloxFruits.luau, 510dc5530364938988de8b71f202329781c49ba8 | autoEquipSelectedWeapon, melee matching and backpack selection |
+| [Black Hub](https://github.com/samueldavi1520samuxx-lab/Black-hub-/blob/main/blackhub.lua#L167) | blackhub.lua, 4052bfdfdc0cdfaea1a2aa978d709b47f4d0cb41 | U:Attack and U:GetStat, standard tool activation and value lookup |
+
+Only the listed portions were adapted. The review did not establish the safety of the complete upstream scripts. No leaked source was included.
+
+## Historical notes for version 1.2
+
+Earlier research
 
 As licenças são as declaradas pelos repositórios na consulta, sem garantia sobre dependências de terceiros ou versões futuras. Não houve auditoria integral dos repositórios.
 
@@ -41,7 +51,4 @@ Consulta em 27/12/2026. As fontes são comunitárias e podem ficar desatualizada
 - https://bloxfruitswiki.org/wiki/sea-dungeons/
 - https://www.gamersberg.com/blox-fruits/wiki/mechanics/dungeons
 
-## Compatibilidade 1.1
-
-- https://spdmteam.com/docs/functions#setclipboard • A documentação do Arceus X lista setclipboard e o alias toclipboard.
-- https://mkcheats.com/docs/ayres-x • Guia do MkCheats consultado na versão 2.0.7. Descreve abertura de arquivos Lua, exportação e restrição de clipboard nas opções de privacidade. Não foi possível confirmar um alias próprio em todas as versões. O programa testa as funções disponíveis sem modificar a privacidade do usuário.
+Level route hints, not live validation. https://bffr.fr/wiki/en/quetes/quests/ and https://bloxfruitswiki.org/wiki/submerged-island/

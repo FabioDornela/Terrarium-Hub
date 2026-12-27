@@ -1,19 +1,22 @@
 local C={}
 function C.new()
-    return {keys={},pins={},values={},done={},flags={},scale=1,alpha=0.05,mode=2,goal=3000,lang="pt",theme=1}
+    return {keys={},pins={},values={},done={},flags={},scale=1,alpha=0.05,mode=2,goal=3000,theme=1}
 end
 function C.defaults()
-    return {version=1,current="Principal",profiles={Principal=C.new(),["Secundário"]=C.new()}}
+    return {version=1,current="Main",profiles={Main=C.new(),["Secondary"]=C.new()}}
 end
 function C.clean(raw)
     if type(raw)~="table" then return nil end
     local p=C.new()
+    local migrated={["Godhuman obtido"]="Godhuman unlocked",["CDK obtida"]="CDK unlocked",["Haunted Castle • Lua cheia"]="Haunted Castle • Full moon",["Placas do cemitério"]="Graveyard signs",["Troféus e jardim"]="Trophies and garden",["Pisos e tubos"]="Tiles and pipes",["Skull Guitar obtida"]="Skull Guitar unlocked",["Alavanca"]="Lever",["Lua cheia e três raças"]="Full moon and three races",["Primeira Trial"]="First Trial",["V4 obtida"]="V4 unlocked"}
     local seen={}
     for _,field in ipairs({"keys","pins","values","done","flags"}) do
         local data=raw[field]
         if type(data)=="table" then
             for id,v in pairs(data) do
                 if type(id)=="string" and #id<=120 then
+                    local key=id:match("^check%.(.+)")
+                    local id=key and migrated[key] and "check."..migrated[key] or migrated[id] or id
                     if field=="keys" then
                         if type(v)=="string" and #v<40 and v:match("^%w+$") and v~="Escape" and not seen[v] then
                             p.keys[id]=v
@@ -34,7 +37,6 @@ function C.clean(raw)
         local n=tonumber(raw[k])
         if n and n>=range[1] and n<=range[2] then p[k]=(k=="mode" or k=="theme") and math.floor(n) or n end
     end
-    p.lang=raw.lang=="en" and "en" or "pt"
     p.goal=raw.goal==2800 and 2800 or 3000
     return p
 end
@@ -74,13 +76,14 @@ function C.input(p)
 end
 function C.toggle(map,id) map[id]=not map[id] or nil end
 function C.count(p)
+    if p.values.secrets then return math.min(40,math.max(0,math.floor(tonumber(p.values.secrets) or 0))) end
     local n=0
     for i=1,39 do if p.done["s"..i] then n=n+1 end end
     if n==39 and p.done.s40 then n=n+1 end
     return n
 end
-function C.secret(p,i)
-    if i==40 and not p.done.s40 and (C.count(p)<39 or (tonumber(p.values.base) or 0)<2800) then return false end
+function C.secret(p,i,liveLevel)
+    if i==40 and not p.done.s40 and (C.count(p)<39 or math.max(tonumber(liveLevel) or 0,tonumber(p.values.base) or 0)<2800) then return false end
     C.toggle(p.done,"s"..i)
     if i<40 and not p.done["s"..i] then p.done.s40=nil end
     return true

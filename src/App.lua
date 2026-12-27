@@ -9,11 +9,12 @@ if not player and task then
         if player then break end
     end
 end
-assert(player,"Terrarium • aguarde o carregamento do jogador")
-local host=assert(player:WaitForChild("PlayerGui",15),"Terrarium • PlayerGui indisponível")
+assert(player,"Terrarium • Waiting for player")
+local host=assert(player:WaitForChild("PlayerGui",15),"Terrarium • PlayerGui unavailable")
 local old=host:FindFirstChild("FarolLocal")
 if old then old:Destroy() end
-local file="Farol-v1.json"
+local file="Terrarium-dev13.json"
+local legacyFile="Farol-v1.json"
 local memory=type(writefile)~="function" or type(readfile)~="function"
 local function decode(s)
     local ok,d=pcall(function() return Core.restore(http:JSONDecode(s)) end)
@@ -25,7 +26,7 @@ local function read(path)
         if ok then return decode(s) end
     end
 end
-local db=read(file) or read(file..".bak") or Core.defaults()
+local db=read(file) or read(file..".bak") or read(legacyFile) or read(legacyFile..".bak") or Core.defaults()
 local p=db.profiles[db.current]
 local keys=Core.input(p)
 local function save()
@@ -44,9 +45,13 @@ local function log(s)
     table.insert(logs,1,math.floor(os.clock()-started).."s   "..tostring(s))
     if #logs>30 then table.remove(logs) end
 end
-local function tr(a,b) if p.lang=="en" then return b end return a end
 local diag=Report.new()
+local farm=Level.new()
+local farmSummary
+local farmLine,statLines=nil,{}
 local function setProfile(name)
+    farm:stop()
+    farm=Level.new()
     diag=Report.new()
     db.current=name
     p=db.profiles[name]
@@ -62,7 +67,7 @@ local function nameInput()
 end
 local function profile(op)
     local n=nameInput()
-    if not n then return "Nome inválido ou já usado" end
+    if not n then return "Invalid or duplicate name" end
     if op=="new" then db.profiles[n]=Core.new()
     elseif op=="copy" then db.profiles[n]=Core.clean(p)
     else db.profiles[db.current]=nil db.profiles[n]=p end
@@ -198,18 +203,18 @@ overlay.Size=UDim2.fromScale(1,1)
 local render,execute,statsLine,editing,modal
 local updatePending=false
 local searchOpen=false
-local focusPath=1
+local focusPath=0
 local connections={}
 local live=true
 local function link(event,fn) table.insert(connections,event:Connect(fn)) end
 gui.Destroying:Connect(function()
-    live=false
+    live=false farm:stop()
     for _,c in ipairs(connections) do c:Disconnect() end
     connections={}
 end)
 local activeDrag,suppress
 local function pin(id,label,pos,w)
-    local height=p.flags.large and 58 or 40
+    local height=40
     local b=btn(overlay,label,0,0,w,height,function()
         if suppress~=id then execute(id) end
     end)
@@ -262,15 +267,16 @@ local function generate(reason)
         width=math.floor(gui.AbsoluteSize.X),height=math.floor(gui.AbsoluteSize.Y),
         storage=memory and "RAM" or "JSON",connections=#connections,registry=registry,
         page=page,visible=win.Visible})
+    text=text.."\n"..Farm.stats(player).."\n"..farm:report()
     diag.last=text
     diag.reports=diag.reports+1
     local via=Report.copy(text,{{"setclipboard",setclipboard},{"toclipboard",toclipboard}})
     if via then
-        diag.result="Cópia solicitada • "..via
+        diag.result="Copy requested • "..via
     else
         diag.errors=diag.errors+1
         Report.event(diag,"clipboard_unavailable")
-        diag.result="Cópia indisponível • ver relatório no Console"
+        diag.result="Copy unavailable. See Console"
     end
     return diag.result
 end
@@ -279,10 +285,10 @@ local function reportNow(reason)
     if ok then return result end
     diag.errors=diag.errors+1
     Report.event(diag,"report_error")
-    return "Erro ao gerar relatório"
+    return "Report failed"
 end
 local function preview()
-    if not diag.last then return "Gere o primeiro relatório" end
+    if not diag.last then return "Generate a report first" end
     if modal and modal.Parent then return end
     modal=box(gui,"Frame","",0,0,1,1,black)
     modal.Size=UDim2.fromScale(1,1)
@@ -299,8 +305,8 @@ local function preview()
     area.ClearTextOnFocus=false
     area.TextXAlignment=Enum.TextXAlignment.Left
     area.TextYAlignment=Enum.TextYAlignment.Top
-    btn(modal,"Fechar",10,8,85,36,function() modal:Destroy() end)
-    btn(modal,"Selecionar tudo",105,8,164,36,function()
+    btn(modal,"Close",10,8,85,36,function() modal:Destroy() end)
+    btn(modal,"Select all",105,8,164,36,function()
         area:CaptureFocus()
         area.CursorPosition=#area.Text+1
         area.SelectionStart=1
@@ -310,7 +316,8 @@ local function perfText()
     return "FPS "..metrics.fps.."    Ping "..metrics.ping.." ms    Lua "..metrics.mem.." MB"
 end
 
-local function go(i)
+local function go(i,keep)
+    if i==2 and not keep then focusPath=0 end
     page=i editing=nil keys.capture=nil
     query="" searchOpen=false search.Visible=false
     if search.Text~="" then search.Text="" end
@@ -318,8 +325,7 @@ local function go(i)
 end
 local function populate()
     registry,rows={},{}
-    pages={tr("Início","Home"),tr("Objetivos","Goals"),tr("Segredos","Secrets"),
-        tr("Materiais","Materials"),tr("Atalhos","Shortcuts"),"Console",tr("Perfis","Profiles"),tr("Ajustes","Settings")}
+    pages={"Farm","Player Profile","Shortcuts","Console","Presets","Settings"}
     local tab,col=1,1
     local function row(t,id,fn,on,sub)
         local r={t=t,id=id,fn=fn,on=on,page=tab,col=col,sub=sub}
@@ -328,44 +334,65 @@ local function populate()
         return r
     end
     local function header(t) local r=row(t) r.kind="head" return r end
+    local function tip(t,sub) local r=row(t,nil,nil,nil,sub) r.kind="tip" return r end
     local function field(t,k,sub) row(t,nil,nil,nil,sub).field=k end
-    local function tip(t,sub) row(t,nil,nil,nil,sub).kind="tip" end
     local n=Core.count(p)
-    local id,target=Planner.next(p)
-    header(tr("Progresso manual","Manual progress"))
-    field(tr("Nível base","Base level"),"base",tr("Sem os níveis secretos","Exclude secret levels"))
-    row(tr("Meta de nível","Level target"),"goal",function() p.goal=p.goal==3000 and 2800 or 3000 end).value=tostring(p.goal)
-    local level=Planner.level(p)
-    row(tr("Nível estimado","Estimated level").."   "..level.." / "..p.goal).ratio=level/p.goal
-    row("Island Secrets   "..n.." / 40").ratio=n/40
-    header(tr("Próximo passo","Next step"))
-    tip(id=="base" and tr("Chegar ao nível 2800","Reach level 2800") or id.." / "..target,tr("Baseado no que você marcou.","Based on your entries."))
+    header("Leveling  /  Dev build")
+    row("Auto Farm Level","farm",function()
+        farm:toggle()
+        farm.weapon=p.flags.sword and "Sword" or "Melee"
+    end,farm.active,farm:status()).farm=true
+    row("Weapon","weapon",function()
+        Core.toggle(p.flags,"sword")
+        farm.weapon=p.flags.sword and "Sword" or "Melee"
+        farm.combat:release()
+        farm.combat.weapon=farm.weapon
+    end).value=p.flags.sword and "Sword" or "Melee"
     col=2
-    header(tr("Meus objetivos","My goals"))
-    for j,path in ipairs(Planner.paths) do
-        local nextStep,count=Planner.status(p,path)
-        local item=row(path[1],nil,nil,nil,count.." / "..(#path-1).."   •   "..nextStep)
-        item.goal=j
-    end
-    tip(tr("Atalhos rápidos","Quick shortcuts"),tr("Toque no alfinete de uma função para definir uma tecla ou fixar um botão.","Tap a pin to bind a key or add a floating button."))
+    header("Session")
+    tip("Observed progress",farm:summary()).summary=true
+    tip("Quest selection","Start near the quest giver. If a dialog opens, select the target shown here. English quest text required.")
     tab=2 col=1
-    header(tr("Lista manual","Manual checklist"))
+    header(player.DisplayName or "Player")
+    for _,k in ipairs({"Level","Beli","Fragments"}) do row(k).stat=k end
+    header("Progress")
+    local overview=row("Overview")
+    overview.goal=0 overview.selected=focusPath==0
     for j,path in ipairs(Planner.paths) do
         local r=row(path[1]) r.goal=j r.selected=focusPath==j
     end
-    local current=Planner.paths[focusPath]
-    local first,count=Planner.status(p,current)
-    tip(tr("Etapas","Steps").."   "..count.."/"..(#current-1),first)
     col=2
+    local start=#rows+1
+    header("Manual progress")
+    row("Edit progress","manual",function() Core.toggle(p.flags,"manual") end,p.flags.manual==true)
+    if p.flags.manual then
+        field("Base level","base","Before bonus levels")
+        field("Secrets completed","secrets","0 to 40, manual count")
+        row("Level target","goal",function() p.goal=p.goal==3000 and 2800 or 3000 end).value=tostring(p.goal)
+    end
+    header("Estimate")
+    local level=Planner.level(p)
+    row("Level   "..level.." / "..p.goal).ratio=level/p.goal
+    row("Island Secrets   "..n.." / 40").ratio=n/40
+    tip("Manual tracking","Turn on Edit progress to enter mastery under each goal. Checklists do not start farming.")
+    for i=start,#rows do rows[i].path=0 end
     for j,path in ipairs(Planner.paths) do
-        header(path[1]).path=j
+        local first,count=Planner.status(p,path)
+        header("Checklist   "..count.." / "..(#path-1)).path=j
+        tip("Next step",first).path=j
         for k=2,#path do
             local v=path[k]
             local key=v[1]
             local ok,left=Planner.check(p,v)
             if left then
-                if key=="Level" then tip(tr("Nível mínimo","Minimum level").."  "..v[2],tr("Faltam ","Remaining ")..left)
-                else field(key.." / "..v[2],key,(v[3] and v[3].." • " or "")..tr("Faltam ","Remaining ")..left) end
+                local amount=v[2]
+                row(key.." / "..amount,"req."..key.."."..amount,function()
+                    local id="req."..key.."."..amount
+                    p.flags[id..".yes"]=not ok or nil
+                    p.flags[id..".no"]=ok or nil
+                end,ok==true,v[3])
+                rows[#rows].path=j
+                if p.flags.manual and (amount==400 or amount==350) then rows[#rows].amountKey=key end
             else
                 row(key,"check."..key,function() Core.toggle(p.done,key) end,ok==true,v[3])
             end
@@ -373,92 +400,68 @@ local function populate()
         end
     end
     tab=3 col=1
-    header("Island Secrets")
-    row(tr("Só pendentes","Pending only"),"pending",function() Core.toggle(p.flags,"pending") end,p.flags.pending==true,n.."/40   •   +"..n*5 .." níveis")
-    if p.flags.pending and n==40 then tip("40/40",tr("Lista concluída","List complete")) end
-    local last
-    for i,v in ipairs(Secrets) do
-        col=i<=18 and 1 or 2
-        local k="s"..i
-        local hidden=p.flags.pending and p.done[k]
-        if last~=v.island and not hidden then header(v.island) last=v.island end
-        local r=row(i..". "..v.name,k,function()
-            if not Core.secret(p,i) then return "Requer 39 segredos e base 2800" end
-        end,p.done[k]==true,v.guide)
-        r.hidden=hidden r.island=v.island
-    end
+    header("Floating buttons")
+    row("Show menu","menu",function() win.Visible=not win.Visible end,win.Visible)
+    row("Opacity","alpha",function() p.alpha=p.alpha>=.55 and .05 or p.alpha+.10 end).value=math.floor(100-p.alpha*100+.5).."%"
+    col=2 header("My shortcuts")
     tab=4 col=1
-    header(tr("Saldo manual","Manual balance"))
-    for _,k in ipairs({"Beli","Fragments","Bones","Ectoplasm","Dark Fragment","Fish Tail","Magma Ore","Dragon Scale","Mystic Droplet"}) do
-        if k=="Fish Tail" then col=2 header("Godhuman") end
-        field(k,k)
-    end
-    tab=5 col=1
-    header(tr("Botões flutuantes","Floating buttons"))
-    row(tr("Mostrar menu","Show menu"),"menu",function() win.Visible=not win.Visible end,win.Visible)
-    row(tr("Botões grandes","Large buttons"),"size",function() Core.toggle(p.flags,"large") end,p.flags.large==true)
-    row(tr("Opacidade","Opacity"),"alpha",function() p.alpha=p.alpha>=.55 and .05 or p.alpha+.10 end).value=math.floor(100-p.alpha*100+.5).."%"
-    col=2 header(tr("Meus atalhos","My shortcuts"))
-    tab=6 col=1
-    header(tr("Relatório local","Local report"))
-    row(tr("Relatório automático","Auto report"),"report.auto",function()
+    header("Local report")
+    row("Auto report","report.auto",function()
         Core.toggle(p.flags,"reportOff")
         diag.nextAt=diag.time+600
     end,not p.flags.reportOff,nil)
-    tip(tr("Intervalo de 10 minutos","10 minute interval"),tr("Substitui o texto copiado se o executor permitir.","Replaces clipboard text if supported."))
-    row(tr("Gerar relatório","Generate report"),"report.copy",function() return reportNow("manual") end,nil,diag.result)
-    if diag.last then row(tr("Ver relatório","View report"),"report.view",preview) end
-    row(tr("Limpar histórico","Clear history"),"clear",function() logs={} end)
-    col=2 header(tr("Desempenho","Performance"))
+    tip("10 minute interval","Replaces clipboard text if supported.")
+    row("Generate report","report.copy",function() return reportNow("manual") end,nil,diag.result)
+    if diag.last then row("View report","report.view",preview) end
+    row("Clear history","clear",function() logs={} end)
+    col=2 header("Performance")
     tip(runtime.."   /   "..(memory and "RAM" or "JSON"),perfText())
     rows[#rows].metrics=true
-    header(tr("Atividade recente","Recent activity"))
+    header("Recent activity")
     for _,s in ipairs(logs) do row(s).kind="log" end
-    tab=7 col=1
-    header(tr("Gerenciar perfis","Manage profiles"))
-    field(tr("Nome do perfil","Profile name"),"profile")
+    tab=5 col=1
+    header("Manage presets")
+    field("Preset name","profile")
     for _,op in ipairs({"new","copy","rename"}) do
-        row(({new=tr("Criar","Create"),copy=tr("Duplicar","Duplicate"),rename=tr("Renomear","Rename")})[op],"profile."..op,function() return profile(op) end)
+        row(({new="Create",copy="Duplicate",rename="Rename"})[op],"profile."..op,function() return profile(op) end)
     end
-    col=2 header(tr("Perfis salvos","Saved profiles"))
+    col=2 header("Saved presets")
     local names={}
     for name in pairs(db.profiles) do table.insert(names,name) end
     table.sort(names)
     for _,name in ipairs(names) do row(name,"select."..name,function() setProfile(name) end,name==db.current) end
-    header(tr("Manutenção","Maintenance"))
-    row("Excluir perfil • digite EXCLUIR","delete",function()
-        if p.values.profile~="EXCLUIR" then return "Confirme no campo Nome" end
+    header("Maintenance")
+    row("Delete preset • type DELETE","delete",function()
+        if p.values.profile~="DELETE" then return "Confirm in Preset name" end
         for name in pairs(db.profiles) do
             if name~=db.current then db.profiles[db.current]=nil setProfile(name) return end
         end
-        return "Preserve ao menos um perfil"
+        return "Keep at least one preset"
     end)
-    row("Restaurar • digite RESET","reset",function()
-        if p.values.profile~="RESET" then return "Confirme no campo Nome" end
+    row("Reset preset • type RESET","reset",function()
+        if p.values.profile~="RESET" then return "Confirm in Preset name" end
         db.profiles[db.current]=Core.new() setProfile(db.current)
     end)
     if not memory then
-    row("Exportar  /  Farol-share.json","export",function()
-        if memory then return "Sem disco" end
+    row("Export  /  Farol-share.json","export",function()
+        if memory then return "Storage unavailable" end
         writefile("Farol-share.json",http:JSONEncode({version=1,current="Share",profiles={Share=p}}))
     end)
-    row("Importar como novo perfil","import",function()
+    row("Import as new preset","import",function()
         local n=nameInput()
         local d=read("Farol-share.json")
-        if not n or not d then return "Verifique o arquivo e o novo nome" end
+        if not n or not d then return "Check file and preset name" end
         db.profiles[n]=d.profiles[d.current] setProfile(n)
     end)
     end
-    tab=8 col=1
-    header(tr("Aparência","Appearance"))
-    row(tr("Tema","Theme"),"theme",function() p.theme=p.theme%3+1 end).value=palette[1]
-    row(tr("Tamanho do menu","Window size"),"resize",function() p.scale=p.scale<=.76 and 1 or p.scale-.12 end).value=math.floor(p.scale*100+.5).."%"
-    row(tr("Só ícones","Icons only"),"icons",function() Core.toggle(p.flags,"icons") end,p.flags.icons==true)
-    row(tr("Idioma","Language"),"lang",function() p.lang=p.lang=="pt" and "en" or "pt" end).value=tr("PT","EN")
-    col=2 header(tr("Janela e métricas","Window and stats"))
-    row(tr("Barra de métricas","Stats bar"),"hud",function() Core.toggle(p.flags,"noHud") end,not p.flags.noHud)
-    row(tr("Atualizar a cada","Refresh every"),"perf",function() p.mode=p.mode%3+1 end).value=({"2 s","1 s","0.65 s"})[p.mode]
-    tip(tr("Perfil atual","Current profile"),db.current.."   /   "..(memory and "RAM" or "JSON"))
+    tab=6 col=1
+    header("Appearance")
+    row("Theme","theme",function() p.theme=p.theme%3+1 end).value=palette[1]
+    row("Window size","resize",function() p.scale=p.scale<=.76 and 1 or p.scale-.12 end).value=math.floor(p.scale*100+.5).."%"
+    col=2 header("Window and stats")
+    row("Stats bar","hud",function() Core.toggle(p.flags,"noHud") end,not p.flags.noHud)
+    row("Refresh every","perf",function() p.mode=p.mode%3+1 end).value=({"2 s","1 s","0.65 s"})[p.mode]
+    tip("Current preset",db.current.."   /   "..(memory and "RAM" or "JSON"))
     keys.available=registry
 end
 
@@ -466,7 +469,7 @@ local hud
 local function updateStatus()
     local secs=math.max(0,math.ceil(diag.nextAt-diag.time))
     local clock=p.flags.reportOff and "OFF" or (tostring(100+math.floor(secs/60)):sub(-2)..":"..tostring(100+secs%60):sub(-2))
-    status.Text=keys.capture and tr("Aperte uma tecla. Esc cancela.","Press a key. Esc cancels.") or
+    status.Text=keys.capture and "Press a key. Esc cancels." or
         ((logs[1] or db.current).."    /    "..clock)
     if hud then hud.Text=metrics.ping.." ms   |   "..metrics.fps.." fps" end
 end
@@ -480,8 +483,7 @@ local function action(parent,id,name,x,y,callback,selected)
     b.Name=id b.BackgroundTransparency=selected and .05 or .48
     if selected then b.BackgroundColor3=accent end
     stroke(b,fg,.83)
-    if name=="lang" then b.Text=tr("PT","EN") b.TextSize=12
-    else icon(b,name,7,7,fg) end
+    icon(b,name,7,7,fg)
     return b
 end
 local function brand(parent,x,y,d,c,a)
@@ -503,7 +505,7 @@ local function decor(w,h)
         tile(art,12+(i*397)%(w-24),9+(i*i*83)%(h-18),d,d,fg,1,.48+i%5*.1)
     end
 end
-local navIcons={"home","goals","map","items","key","terminal","profile","gear"}
+local navIcons={"home","profile","key","terminal","items","gear"}
 local function chrome(w,h,small)
     top:ClearAllChildren()
     size(top,0,0,w,70)
@@ -513,7 +515,7 @@ local function chrome(w,h,small)
     if not small then
         local badge=tile(top,179,19,44,24,panel,8,.2)
         stroke(badge,accent,.38)
-        label(badge,"v1.2",0,0,44,24,12,fg,true).TextXAlignment=Enum.TextXAlignment.Center
+        label(badge,"1.3d",0,0,44,24,12,fg,true).TextXAlignment=Enum.TextXAlignment.Center
     end
     hud=nil
     local x=w-51
@@ -529,8 +531,7 @@ local function chrome(w,h,small)
         render(true) search:CaptureFocus()
     end,searchOpen)
     if not small then
-        tool("terminal",function() go(6) end,page==6)
-        tool("lang",function() execute("lang") end)
+        tool("terminal",function() go(4) end,page==4)
     end
     if not p.flags.noHud and not searchOpen then
         local bar=tile(top,small and w-151 or x-101,small and 52 or 13,136,small and 17 or 35,black,9,.26)
@@ -539,7 +540,7 @@ local function chrome(w,h,small)
     end
     size(status,18,50,w-(small and 174 or 35),20)
     size(search,15,9,w-165,43)
-    search.PlaceholderText=tr("Buscar nas abas","Search all tabs")
+    search.PlaceholderText="Search all tabs"
     search.BackgroundColor3=palette[5]
     local compact=small or p.flags.icons
     local rw=compact and 56 or 167
@@ -548,7 +549,7 @@ local function chrome(w,h,small)
     nav.ScrollBarThickness=2 nav.ScrollBarImageColor3=accent
     local offset=nav.CanvasPosition.Y
     nav:ClearAllChildren() foot:ClearAllChildren()
-    local step=small and 56 or math.min(49,math.max(43,math.floor((h-143)/8)))
+    local step=small and 56 or math.min(49,math.max(43,math.floor((h-143)/#pages)))
     for i,t in ipairs(pages) do
         local active=page==i and query==""
         local b=btn(nav,"",2,(i-1)*step,rw-16,step-5,function() go(i) end)
@@ -563,17 +564,17 @@ local function chrome(w,h,small)
             b.BackgroundTransparency=0 b.BackgroundColor3=rgb(255,255,255)
             fade(b,accent,palette[3],14)
         end
-        if not compact then label(b,t,39,0,rw-55,step-5,15,b.TextColor3,active) end
+        if not compact then label(b,t,39,0,rw-55,step-5,i==2 and 13 or 15,b.TextColor3,active) end
     end
     nav.CanvasSize=UDim2.fromOffset(0,#pages*step)
     nav.CanvasPosition=Vector2.new(0,math.min(offset,math.max(0,#pages*step-h+143)))
     size(foot,5,h-132,rw-10,46)
     if small then
-        action(foot,"Tool_lang","lang",5,4,function() execute("lang") end)
+        label(foot,"1.3",12,0,34,43,12,muted)
     else
-        local f=btn(foot,"",0,0,rw-10,44,function() execute("icons") end)
+        local f=btn(foot,"",0,0,rw-10,44,function() Core.toggle(p.flags,"icons") save() render() end)
         f.Name="Compact" f.TextSize=12 f.TextXAlignment=Enum.TextXAlignment.Left
-        if not compact then label(f,tr("Só ícones","Icons only"),57,0,94,44,13,muted) end
+        if not compact then label(f,"Icons only",57,0,94,44,13,muted) end
         switch(f,compact and 3 or 9,12,p.flags.icons)
     end
     return rw+17
@@ -582,7 +583,7 @@ local function bindControls(o,r,w,y)
     local id=r.id
     local waiting=keys.capture==id
     local active=p.pins[id]
-    local b=btn(o,waiting and tr("Aperte uma tecla","Press a key") or p.keys[id] or tr("Definir tecla","Bind key"),7,y,w-135,35,function()
+    local b=btn(o,waiting and "Press a key" or p.keys[id] or "Bind key",7,y,w-135,35,function()
         keys.capture=not waiting and id or nil render()
     end)
     b.Name="Bind_"..id b.TextSize=12
@@ -590,7 +591,7 @@ local function bindControls(o,r,w,y)
     action(o,"Clear_"..id,"cross",w-122,y,function()
         p.keys[id]=nil keys.capture=nil save() render()
     end)
-    local fix=btn(o,active and tr("Soltar","Unpin") or tr("Fixar","Pin"),w-81,y,74,35,function()
+    local fix=btn(o,active and "Unpin" or "Pin",w-81,y,74,35,function()
         keys.capture=nil
         if active then p.pins[id]=nil
         else
@@ -608,17 +609,21 @@ local function editField(o,r,w,h)
     local fw=name and w-20 or math.floor(w*.38)
     local field=box(o,"TextBox",p.values[k] or "",w-fw-10,name and 29 or (h-35)/2,fw,35,palette[5])
     field.Name="Field_"..k
-    field.PlaceholderText=name and tr("Digite o nome","Enter name") or "0"
+    field.PlaceholderText=name and "Enter name" or k=="secrets" and tostring(Core.count(p)) or "0"
     field.ClearTextOnFocus=false
     field.TextWrapped=false
     stroke(field,fg,.86)
     field.FocusLost:Connect(function()
         local s=field.Text
         if name then
-            if #s>48 then log("Máximo de 48 bytes") s="" end
+            if #s>48 then log("48 bytes maximum") s="" end
         elseif s~="" then
-            if s:match("^%d+$") then s=tostring(math.min(k=="base" and 2800 or 1e12,tonumber(s)))
-            else log("Digite um número inteiro") s=p.values[k] or "" end
+            if s:match("^%d+$") then s=tostring(math.min(k=="base" and 2800 or k=="secrets" and 40 or 1e12,tonumber(s)))
+            else log("Enter a whole number") s=p.values[k] or "" end
+        end
+        if s~=p.values[k] then
+            local prefix="req."..(k=="base" and "Level" or k).."."
+            for id in pairs(p.flags) do if id:sub(1,#prefix)==prefix then p.flags[id]=nil end end
         end
         field.Text=s p.values[k]=s
         if k=="base" and Planner.value(p,k)<2800 then p.done.s40=nil end
@@ -641,18 +646,23 @@ local function card(r,x,y,w)
     local titleH=math.max(1,math.ceil(#r.t/math.max(1,math.floor(tw/8))))*18
     if r.sub and id then titleH=math.max(31,titleH) end
     local descH=r.sub and (math.max(1,math.ceil(#r.sub/math.floor((r.field and tw or w-30)/7)))+1)*16 or 0
+    if r.farm then descH=82 elseif r.summary then descH=100 end
     local h=math.max(51,22+titleH+descH)
     if r.field=="profile" then h=73 end
     if r.ratio then h=titleH+31 end
-    local total=h+(open and 43 or 0)
+    local total=h+(open and 43 or 0)+(r.amountKey and 45 or 0)
     local o=tile(body,x,y,w,total,r.selected and palette[3] or panel,12,r.selected and .08 or .29)
     if r.selected then stroke(o,accent,.25) end
     if hint then tile(o,12,13,4,17,rgb(33,208,150),2) end
     local centered=not r.sub and not r.ratio and r.field~="profile"
-    label(o,r.t,left,centered and 0 or 10,tw,centered and h or titleH,r.kind=="log" and 12 or 14,fg,hint or r.selected)
+    local title=label(o,r.t,left,centered and 0 or 10,tw,centered and h or titleH,r.kind=="log" and 12 or 14,fg,hint or r.selected)
+    if r.stat then statLines[r.stat]=title title.Text=r.stat.."    "..Farm.stat(player,r.stat) end
     if r.sub then
         local desc=label(o,r.sub,13,13+titleH,r.field and tw or w-26,descH,13,muted)
         desc.TextYAlignment=Enum.TextYAlignment.Top
+        if r.farm then farmLine=desc end
+        if r.summary then farmSummary=desc end
+
         if r.metrics then statsLine=desc end
     end
     if r.ratio then
@@ -661,7 +671,7 @@ local function card(r,x,y,w)
     elseif r.field then editField(o,r,w,h)
     elseif r.goal then
         icon(o,"go",w-30,h/2-10,muted)
-        hit(o,"Goal"..r.goal,0,0,w,h,function() focusPath=r.goal go(2) end)
+        hit(o,"Goal"..r.goal,0,0,w,h,function() focusPath=r.goal go(2,true) end)
     elseif id then
         local cy=r.sub and 23 or h/2
         if r.on~=nil then switch(o,w-51,cy-10,r.on) end
@@ -675,6 +685,12 @@ local function card(r,x,y,w)
         end)
         tile(b,6,7,28,28,palette[5],8,.25)
         icon(b,"pin",10,11,(open or p.pins[id] or p.keys[id]) and accent or muted)
+        if r.amountKey then
+            local line=box(o,"Frame","",0,h,w,45)
+            label(line,"Mastery",13,0,90,45,13,muted)
+            editField(line,{field=r.amountKey},w,45)
+            h=h+45
+        end
         if open then bindControls(o,r,w,h) end
     end
     return total+7
@@ -682,25 +698,29 @@ end
 local function contents(w,h,small,reset)
     local previous=body.CanvasPosition.Y
     body:ClearAllChildren()
-    statsLine=nil
+    statsLine=nil farmLine=nil farmSummary=nil statLines={}
     local column=math.floor((w-(small and 12 or 22))/(small and 1 or 2))
     local lists={{},{}}
     local function add(r,c) table.insert(lists[c],r) end
     local count=0
+    local found={}
     for _,r in ipairs(rows) do
         if query~="" then
             local text=string.lower(r.t.." "..(r.island or "").." "..(r.sub or ""))
-            if (r.id or r.field or r.goal and r.page==1) and text:find(query,1,true) then
+            if (r.id or r.field or r.goal) and not found[r.id or r.field or r.goal] and text:find(query,1,true) then
+                found[r.id or r.field or r.goal]=true
                 add(r,1+count%2) count=count+1
             end
         elseif r.page==page and (not r.path or r.path==focusPath) and not r.hidden then
             add(r,r.col)
-        elseif page==5 and r.id and (p.keys[r.id] or p.pins[r.id]) then add(r,2) end
+        elseif page==3 and r.id and not found[r.id] and (p.keys[r.id] or p.pins[r.id]) then
+            found[r.id]=true add({t=r.t,sub=p.keys[r.id] or "Pinned",kind="log"},2)
+        end
     end
-    if page==5 and query=="" and #lists[2]==1 then
-        add({kind="tip",t=tr("Nenhum atalho","No shortcuts"),sub=tr("Toque no alfinete ao lado de uma ação.","Tap the pin next to an action.")},2)
+    if page==3 and query=="" and #lists[2]==1 then
+        add({kind="tip",t="No shortcuts",sub="Tap the pin next to an action."},2)
     end
-    if query~="" and count==0 then add({kind="tip",t=tr("Nenhum resultado","No results")},1) end
+    if query~="" and count==0 then add({kind="tip",t="No results"},1) end
     local high,anchor=0
     for c,list in ipairs(lists) do
         local x=small and 1 or 1+(c-1)*(column+10)
@@ -733,7 +753,7 @@ render=function(reset)
     overlay:ClearAllChildren()
     for id,pos in pairs(p.pins) do
         local r=registry[id]
-        if r then pin(id,id=="menu" and "TERRARIUM" or r.t,pos,128) end
+        if r then pin(id,id=="menu" and "TERRARIUM" or (id=="farm" and farm.active and "Stop Farm" or r.t),pos,128) end
     end
     if not win.Visible and not p.pins.menu then pin("menu","TERRARIUM",{x=.04,y=.28},113) end
     updateStatus()
@@ -742,13 +762,13 @@ end
 execute=function(id)
     local r=registry[id]
     if not r then return end
-    if keys.capture then keys.capture=nil render() return end
+    if keys.capture then keys.capture=nil if id~="farm" or not farm.active then render() return end end
     diag.actions=diag.actions+1
     local label=id:match("^select%.") and "select.profile" or id
     Report.event(diag,"run "..label)
     local ok,msg=pcall(r.fn)
     if not ok then diag.errors=diag.errors+1 Report.event(diag,"error "..label) end
-    log(ok and (msg or r.t:match("^[^\n]+")) or ("Erro / "..tostring(msg)))
+    log(ok and (msg or r.t:match("^[^\n]+")) or ("Error / "..tostring(msg)))
     save()
     render()
 end
@@ -757,9 +777,9 @@ link(UIS.InputBegan,function(input,processed)
     local op,id=keys:down(input.KeyCode.Name,UIS:GetFocusedTextBox()~=nil,processed)
     if op=="run" then execute(id)
     elseif op then
-        if op=="conflict" then log("Em uso / "..(registry[id] and registry[id].t or id))
-        elseif op=="bound" then save() log("Tecla / "..input.KeyCode.Name)
-        else log("Cancelado") end
+        if op=="conflict" then log("In use / "..(registry[id] and registry[id].t or id))
+        elseif op=="bound" then save() log("Key / "..input.KeyCode.Name)
+        else log("Cancelled") end
         render()
     end
 end)
@@ -772,9 +792,22 @@ end)
 local elapsed,frames=0,0
 link(game:GetService("RunService").Heartbeat,function(dt)
     if not live then return end
+    if farm.active then
+        local prior=farm.state
+        local err=farm:tick(dt,player,workspace,players,UIS:GetFocusedTextBox()~=nil or (modal and modal.Parent) or keys.capture)
+        if err then log(err) diag.errors=diag.errors+1 end
+        if not farm.active then
+            log(farm.message)
+            if not err then diag.errors=diag.errors+1 end
+            if not activeDrag and not UIS:GetFocusedTextBox() then render() else updatePending=true end
+        end
+        if prior~=farm.state then Report.event(diag,"farm "..farm.state) end
+        if farmLine then farmLine.Text=farm:status() end
+        if farmSummary then farmSummary.Text=farm:summary() end
+    end
     if Report.advance(diag,dt,p.flags.reportOff) then
-        log(reportNow("automático"))
-        if win.Visible and page==6 then updatePending=true end
+        log(reportNow("automatic"))
+        if win.Visible and page==4 then updatePending=true end
     end
     elapsed=elapsed+dt frames=frames+1
     if elapsed<({2,1,.65})[p.mode] then return end
@@ -783,12 +816,13 @@ link(game:GetService("RunService").Heartbeat,function(dt)
     pcall(function() metrics.mem=math.floor(gcinfo()/1024) end)
     pcall(function() metrics.ping=math.floor(player:GetNetworkPing()*1000) end)
     Report.sample(diag,metrics)
+    for k,line in pairs(statLines) do line.Text=k.."    "..Farm.stat(player,k) end
     if statsLine and statsLine.Parent then statsLine.Text=perfText() end
 
     if win.Visible and not activeDrag and not keys.capture and not UIS:GetFocusedTextBox() then
         if updatePending then render() else updateStatus() end
     end
 end)
-log(tr("Registro manual","Manual tracking"))
+log("Terrarium 1.3 dev")
 render(true)
 return gui

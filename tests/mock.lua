@@ -17,15 +17,23 @@ math.atan2=math.atan2 or function(y,x) return math.atan(y,x) end
 local Enum=setmetatable({},{__index=function() return setmetatable({},{__index=function(_,k)return k end}) end})
 local Instance={}
 local objects={}
+local children={}
+local function add(o,t)
+    if t then
+        children[t]=children[t] or {}
+        table.insert(children[t],o)
+    end
+end
 function Instance.new(kind)
     local v={Visible=true,kind=kind,AbsoluteSize=pair(800,400),CanvasPosition=pair(0,0)}
     for _,k in ipairs({"InputBegan","Destroying","Activated","FocusLost","changed"}) do v[k]=signal() end
+    setmetatable(v,{__newindex=function(o,k,t) rawset(o,k,t) if k=="Parent" then add(o,t) end end})
     function v:CaptureFocus() self.focusRequested=true end
     function v:GetPropertyChangedSignal() return self.changed end
-    function v:ClearAllChildren() for _,o in ipairs(objects) do if o.Parent==self then o.Parent=nil end end end
+    function v:ClearAllChildren() for _,o in ipairs(children[self] or {}) do o.Parent=nil end children[self]=nil end
     function v:Destroy() self.Destroying:fire() self.Parent=nil end
     function v:FindFirstChild(n)
-        for _,o in ipairs(objects) do if o.Parent==self and o.Name==n then return o end end
+        for _,o in ipairs(children[self] or {}) do if o.Parent==self and o.Name==n then return o end end
     end
     table.insert(objects,v)
     return v

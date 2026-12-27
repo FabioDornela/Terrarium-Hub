@@ -1,8 +1,3 @@
-local total=0
-local function eq(a,b)
-    total=total+1
-    assert(a==b,"check "..total..": "..tostring(a).." vs "..tostring(b))
-end
 do
     local p=Core.new()
     local k=Core.input(p)
@@ -40,41 +35,57 @@ do
         local w,h=Core.layout(a[1],a[2],1)
         eq(w<=a[1] and h<=a[2],true)
     end
-    eq(#Secrets,40)
-    eq(Core.secret(p,40),false)
-    p.values.base="2800"
-    for i=1,40 do
-        eq(Core.secret(p,i),true)
-        eq(Planner.level(p),2800+i*5)
-        eq(#Secrets[i].guide>8,true)
+end
+
+do
+    local savedVector=Vector3
+    Vector3={zero={x=0,y=0,z=0}}
+    local vec={__sub=function(a,b) return {Magnitude=math.abs(a.x-b.x)} end}
+    local function pos(x) return setmetatable({x=x},vec) end
+    local function obj(t)
+        function t:FindFirstChild(k) return self[k] end
+        function t:FindFirstChildOfClass(k) return self[k] end
+        function t:IsA(k) return self.kind==k end
+        return t
     end
-    Core.secret(p,4)
-    eq(Core.count(p),38)
-    local c=Core.clean(Core.new())
-    for i=1,140 do Planner.step(c) end
-    eq(Planner.next(c),"OK")
-    eq(Planner.level(c),3000)
-    eq(Core.count(p),38)
-    local short=Core.new() short.goal=2800
-    for i=1,120 do Planner.step(short) end
-    eq(Planner.level(short),2800)
-    eq(Planner.next(short),"OK")
-    local g=Group.new()
-    Group.start(g,"Sea")
-    g.agents[3].online=false
-    Group.tick(g) eq(g.index,1)
-    g.agents[3].online=true
-    g.agents[2].delay=2
-    Group.tick(g) Group.tick(g) eq(g.index,1)
-    Group.tick(g) eq(g.index,2)
-    for i=1,15 do Group.tick(g) end
-    eq(g.keys,2) eq(g.running,false) eq(#g.history,1)
-    Group.start(g,"V4")
-    g.agents[2].race="Human"
-    eq(Group.ready(g),false)
-    g.agents[2].race="Rabbit" g.lead=3
-    for i=1,10 do Group.tick(g) end
-    eq(g.agents[3].training,1)
-    eq(g.agents[1].training,nil)
-    eq(#g.history,2)
+    local function actor(x,name)
+        return obj({Name=name,kind="Model",HumanoidRootPart={Position=pos(x)},Humanoid={Health=100}})
+    end
+    local char=actor(0,"Player")
+    local player=obj({Character=char,Data=obj({Level=obj({kind="ValueBase",Value=123})})})
+    eq(Farm.stat(player,"Level"),123)
+    eq(Farm.stat(player,"Beli"),"?")
+    local moved,attacked,stopped=0,0,0
+    function char.Humanoid:MoveTo(p) moved=p.x end
+    function char.Humanoid:Move() stopped=stopped+1 end
+    local tool=obj({kind="Tool",Name="Combat",Enabled=true})
+    function tool:Activate() attacked=attacked+1 end
+    function tool:Deactivate() self.off=true end
+    char.Tool=tool
+    local npc=actor(30,"Bandit")
+    local other=actor(1,"Human")
+    local dead=actor(2,"Dead") dead.Humanoid.Health=0
+    local enemies={other,dead,npc,actor(40,"Boss")}
+    local world=obj({Enemies={GetChildren=function() return enemies end}})
+    local people={GetPlayerFromCharacter=function(_,a) return a==other end}
+    local f=Farm.new()
+    local function tick(t,pause) eq(f:tick(t,player,world,people,pause),nil) end
+    f:toggle() f.mob="Bandit" tick(1)
+    eq(moved,30) eq(attacked,0) eq(f.mob,"Bandit")
+    f:toggle() eq(f.active,false) eq(stopped,1)
+    f:toggle() f.mob="Bandit" tick(1)
+    char.HumanoidRootPart.Position=pos(27)
+    tick(1) eq(attacked,1)
+    tick(.1) eq(attacked,1)
+    tick(1,true) eq(attacked,1) eq(tool.off,true)
+    tick(1) eq(attacked,2)
+    npc.Humanoid.Health=0
+    tick(1) eq(attacked,2) eq(f.message,"Waiting for respawn")
+    npc.Humanoid.Health=100
+    tick(1) eq(attacked,3)
+    f:toggle() f.mob="Bandit" tick(1) eq(attacked,3)
+    f:toggle() f.mob="Bandit" tick(1)
+    char.Humanoid.Health=0
+    tick(1) eq(f.active,false)
+    Vector3=savedVector
 end

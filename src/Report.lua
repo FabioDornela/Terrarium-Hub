@@ -36,25 +36,20 @@ function R.copy(text,options)
     end
 end
 function R.format(r,p,env)
-    local lines={"TERRARIUM 1.2 | DIAGNÓSTICO LOCAL","Sessão "..math.floor(r.time).."s • relatório "..(r.reports+1).." • "..env.reason}
+    local lines={"TERRARIUM 1.3 | LOCAL DIAGNOSTICS","Session "..math.floor(r.time).."s • report "..(r.reports+1).." • "..env.reason}
     local function line(s) lines[#lines+1]=s end
-    line("Ambiente "..env.runtime.." | toque "..tostring(env.touch).." | teclado "..tostring(env.keyboard))
-    line("Tela "..env.width.."x"..env.height.." | página "..env.page.." | visível "..tostring(env.visible))
-    line("Dados "..env.storage.." | conexões "..env.connections.." | modo "..p.mode.." | escala "..p.scale)
-    line("Comandos "..r.actions.." | erros capturados "..r.errors)
-    line("Mínimo / média / máximo desde o início ou troca de perfil")
+    line("Runtime "..env.runtime.." | touch "..tostring(env.touch).." | keyboard "..tostring(env.keyboard))
+    line("Screen "..env.width.."x"..env.height.." | page "..env.page.." | visible "..tostring(env.visible))
+    line("Storage "..env.storage.." | connections "..env.connections.." | mode "..p.mode.." | scale "..p.scale)
+    line("Actions "..r.actions.." | errors "..r.errors)
+    line("Minimum / mean / maximum since launch or profile change")
     for _,k in ipairs({"fps","ping","mem"}) do
         local s=r.stats[k]
         local label=({fps="Heartbeat Hz",ping="Ping ms",mem="Lua MB"})[k]
-        line(label.."   "..(s and (s.min.." / "..math.floor(s.total/s.count+.5).." / "..s.max.." ("..s.count..")") or "sem amostras"))
+        line(label.."   "..(s and (s.min.." / "..math.floor(s.total/s.count+.5).." / "..s.max.." ("..s.count..")") or "no samples"))
     end
     local n=Core.count(p)
-    local id,target=Planner.next(p)
-    line("REGISTRO MANUAL | meta "..p.goal.." | nível estimado "..Planner.level(p).." | segredos "..n.."/40")
-    line("Próximo "..id.." / "..target)
-    local pending={}
-    for i=1,40 do if not p.done["s"..i] then pending[#pending+1]=i end end
-    line("Segredos pendentes por número: "..table.concat(pending,", "))
+    line("MANUAL LOG | target "..p.goal.." | estimated level "..Planner.level(p).." | secrets "..n.."/40")
     for _,path in ipairs(Planner.paths) do
         local first,count=Planner.status(p,path)
         line(path[1].."   "..count.."/"..(#path-1).." | "..first)
@@ -64,7 +59,7 @@ function R.format(r,p,env)
                 local ok,left=Planner.check(p,path[j])
                 if not ok then missing[#missing+1]=path[j][1]..(left and " ("..left..")" or "") end
             end
-            line("Falta: "..table.concat(missing,", "))
+            line("Remaining "..table.concat(missing,", "))
         end
     end
     local binds,pins={},0
@@ -73,8 +68,8 @@ function R.format(r,p,env)
         if env.registry[key] and not key:match("^select%.") and v:match("^%w+$") then binds[#binds+1]=key.."="..v end
     end
     table.sort(binds)
-    line("Botões fixados "..pins.." | atalhos "..table.concat(binds,", "))
-    line("Últimos eventos técnicos")
+    line("Pinned buttons "..pins.." | shortcuts "..table.concat(binds,", "))
+    line("Recent events")
     for _,event in ipairs(r.events) do line(event) end
     return table.concat(lines,"\n")
 end
