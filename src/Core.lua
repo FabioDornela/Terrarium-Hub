@@ -32,7 +32,7 @@ function C.clean(raw)
     end
     for k,range in pairs({scale={0.65,1},alpha={0,0.65},mode={1,3},theme={1,3}}) do
         local n=tonumber(raw[k])
-        if n and n>=range[1] and n<=range[2] then p[k]=k=="mode" and math.floor(n) or n end
+        if n and n>=range[1] and n<=range[2] then p[k]=(k=="mode" or k=="theme") and math.floor(n) or n end
     end
     p.lang=raw.lang=="en" and "en" or "pt"
     p.goal=raw.goal==2800 and 2800 or 3000
@@ -57,13 +57,16 @@ function C.input(p)
             self.capture=nil
             if key=="Escape" then return "cancel" end
             for other,v in pairs(self.p.keys) do
-                if key==v and other~=id then return "conflict",other end
+                if key==v and other~=id then
+                    if not self.available or self.available[other] then return "conflict",other end
+                    self.p.keys[other]=nil
+                end
             end
             self.p.keys[id]=key
             return "bound",id
         end
         if not blocked then
-            for id,v in pairs(self.p.keys) do if v==key then return "run",id end end
+            for id,v in pairs(self.p.keys) do if v==key and (not self.available or self.available[id]) then return "run",id end end
         end
     end
     function k:up(key) self.held[key]=nil end
@@ -82,8 +85,12 @@ function C.secret(p,i)
     if i<40 and not p.done["s"..i] then p.done.s40=nil end
     return true
 end
-function C.layout(w,h,scale)
-    return math.min(w,math.max(math.min(w,310),math.min(860,w-12)*scale)),
-           math.min(h,math.max(math.min(h,230),math.min(640,h-12)*scale))
+function C.layout(width,height,scale)
+    local small=width<height*1.28 or width<570
+    local w=small and 414 or 760
+    local fit=math.max(.01,math.min(1.18,(width-12)/w,(height-12)/(small and 360 or 340)))
+    local h=math.max(300,math.min(small and 810 or 485,math.floor((height-12)/fit)))
+    local zoom=fit*scale
+    return w*zoom,h*zoom,w,h,zoom,small
 end
 return C

@@ -35,8 +35,8 @@ function R.copy(text,options)
         end
     end
 end
-function R.format(r,p,g,sim,env)
-    local lines={"FAROL 1.1 | DIAGNÓSTICO LOCAL","Sessão "..math.floor(r.time).."s • relatório "..(r.reports+1).." • "..env.reason}
+function R.format(r,p,env)
+    local lines={"TERRARIUM 1.2 | DIAGNÓSTICO LOCAL","Sessão "..math.floor(r.time).."s • relatório "..(r.reports+1).." • "..env.reason}
     local function line(s) lines[#lines+1]=s end
     line("Ambiente "..env.runtime.." | toque "..tostring(env.touch).." | teclado "..tostring(env.keyboard))
     line("Tela "..env.width.."x"..env.height.." | página "..env.page.." | visível "..tostring(env.visible))
@@ -67,13 +67,8 @@ function R.format(r,p,g,sim,env)
             line("Falta: "..table.concat(missing,", "))
         end
     end
-    line("SIMULAÇÃO | Kaitun "..(sim and ("nível "..Planner.level(sim)) or "sem cópia"))
-    line(g.kind.." | "..Group.stage(g).." | ativo "..tostring(g.running).." | prioridade "..g.lead.." | chaves "..g.keys)
-    for i,a in ipairs(g.agents) do
-        line("Agente "..i.." | online "..tostring(a.online).." | pronto "..tostring(a.ready).." | etapa "..a.step.." | atraso "..a.delay.." | treinos "..(a.training or 0))
-    end
     local binds,pins={},0
-    for _ in pairs(p.pins) do pins=pins+1 end
+    for key in pairs(p.pins) do if env.registry[key] then pins=pins+1 end end
     for key,v in pairs(p.keys) do
         if env.registry[key] and not key:match("^select%.") and v:match("^%w+$") then binds[#binds+1]=key.."="..v end
     end

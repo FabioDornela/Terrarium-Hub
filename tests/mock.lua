@@ -12,12 +12,15 @@ local function signal()
 end
 local function pair(x,y) return {X=x,Y=y} end
 local Vector2,UDim2,UDim,Color3={new=pair},{fromScale=pair,fromOffset=pair,new=pair},{new=pair},{fromRGB=pair}
+local ColorSequence={new=pair}
+math.atan2=math.atan2 or function(y,x) return math.atan(y,x) end
 local Enum=setmetatable({},{__index=function() return setmetatable({},{__index=function(_,k)return k end}) end})
 local Instance={}
 local objects={}
 function Instance.new(kind)
     local v={Visible=true,kind=kind,AbsoluteSize=pair(800,400),CanvasPosition=pair(0,0)}
     for _,k in ipairs({"InputBegan","Destroying","Activated","FocusLost","changed"}) do v[k]=signal() end
+    function v:CaptureFocus() self.focusRequested=true end
     function v:GetPropertyChangedSignal() return self.changed end
     function v:ClearAllChildren() for _,o in ipairs(objects) do if o.Parent==self then o.Parent=nil end end end
     function v:Destroy() self.Destroying:fire() self.Parent=nil end
@@ -33,10 +36,23 @@ function us:GetFocusedTextBox() return self.focus end
 local svc={UserInputService=us,RunService={Heartbeat=signal()},HttpService={},Players={LocalPlayer={DisplayName="Teste",WaitForChild=function()return root end}}}
 local game={GetService=function(_,k) return svc[k] end}
 local nObjects=0
+local function attached(o)
+    while o and o~=root and o.Visible~=false do o=o.Parent end
+    return o==root
+end
+local function named(id)
+    for i=#objects,nObjects+1,-1 do
+        local o=objects[i]
+        if o.Name==id and attached(o) then return o end
+    end
+    error("Controle ausente / "..id)
+end
+local function tap(id) named(id).Activated:fire() end
+local function run(id) tap("Run_"..id) end
 local function find(kind,t)
     for i=#objects,nObjects+1,-1 do
         local o=objects[i]
-        if o.kind==kind and o.Text==t and o.Parent then return o end
+        if o.kind==kind and o.Text==t and attached(o) then return o end
     end
     error("Controle ausente / "..t)
 end
