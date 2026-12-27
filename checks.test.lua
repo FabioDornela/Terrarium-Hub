@@ -1,4 +1,4 @@
--- Farol 1.0 | local planner | no external downloads
+-- Farol 1.1 | local planner | no external downloads
 local Core = (function()
 local C={}
 function C.new()
@@ -268,6 +268,94 @@ function G.tick(g)
 end
 return G
 end)()
+local Report = (function()
+-- Local diagnostics only. Never read the clipboard, raw logs or free-form fields.
+local R={}
+function R.new()
+    return {time=0,nextAt=600,actions=0,errors=0,events={},stats={},reports=0}
+end
+function R.event(r,code)
+    table.insert(r.events,math.floor(r.time).."s "..code)
+    if #r.events>40 then table.remove(r.events,1) end
+end
+function R.sample(r,metrics)
+    for _,k in ipairs({"fps","ping","mem"}) do
+        local n=metrics[k]
+        if type(n)=="number" then
+            local s=r.stats[k] or {min=n,max=n,total=0,count=0}
+            s.min=math.min(s.min,n)
+            s.max=math.max(s.max,n)
+            s.total=s.total+n
+            s.count=s.count+1
+            r.stats[k]=s
+        end
+    end
+end
+function R.advance(r,dt,paused)
+    r.time=r.time+dt
+    if paused then r.nextAt=r.time+600 return false end
+    if r.time<r.nextAt then return false end
+    r.nextAt=r.nextAt+600*(1+math.floor((r.time-r.nextAt)/600))
+    return true
+end
+function R.copy(text,options)
+    for _,item in ipairs(options) do
+        if type(item[2])=="function" then
+            local ok,v=pcall(item[2],text)
+            if ok and v~=false then return item[1] end
+        end
+    end
+end
+function R.format(r,p,g,sim,env)
+    local lines={"FAROL 1.1 | DIAGNÓSTICO LOCAL","Sessão "..math.floor(r.time).."s • relatório "..(r.reports+1).." • "..env.reason}
+    local function line(s) lines[#lines+1]=s end
+    line("Ambiente "..env.runtime.." | toque "..tostring(env.touch).." | teclado "..tostring(env.keyboard))
+    line("Tela "..env.width.."x"..env.height.." | página "..env.page.." | visível "..tostring(env.visible))
+    line("Dados "..env.storage.." | conexões "..env.connections.." | modo "..p.mode.." | escala "..p.scale)
+    line("Comandos "..r.actions.." | erros capturados "..r.errors)
+    line("Mínimo / média / máximo desde o início ou troca de perfil")
+    for _,k in ipairs({"fps","ping","mem"}) do
+        local s=r.stats[k]
+        local label=({fps="Heartbeat Hz",ping="Ping ms",mem="Lua MB"})[k]
+        line(label.."   "..(s and (s.min.." / "..math.floor(s.total/s.count+.5).." / "..s.max.." ("..s.count..")") or "sem amostras"))
+    end
+    local n=Core.count(p)
+    local id,target=Planner.next(p)
+    line("REGISTRO MANUAL | meta "..p.goal.." | nível estimado "..Planner.level(p).." | segredos "..n.."/40")
+    line("Próximo "..id.." / "..target)
+    local pending={}
+    for i=1,40 do if not p.done["s"..i] then pending[#pending+1]=i end end
+    line("Segredos pendentes por número: "..table.concat(pending,", "))
+    for _,path in ipairs(Planner.paths) do
+        local first,count=Planner.status(p,path)
+        line(path[1].."   "..count.."/"..(#path-1).." | "..first)
+        if count<#path-1 then
+            local missing={}
+            for j=2,#path do
+                local ok,left=Planner.check(p,path[j])
+                if not ok then missing[#missing+1]=path[j][1]..(left and " ("..left..")" or "") end
+            end
+            line("Falta: "..table.concat(missing,", "))
+        end
+    end
+    line("SIMULAÇÃO | Kaitun "..(sim and ("nível "..Planner.level(sim)) or "sem cópia"))
+    line(g.kind.." | "..Group.stage(g).." | ativo "..tostring(g.running).." | prioridade "..g.lead.." | chaves "..g.keys)
+    for i,a in ipairs(g.agents) do
+        line("Agente "..i.." | online "..tostring(a.online).." | pronto "..tostring(a.ready).." | etapa "..a.step.." | atraso "..a.delay.." | treinos "..(a.training or 0))
+    end
+    local binds,pins={},0
+    for _ in pairs(p.pins) do pins=pins+1 end
+    for key,v in pairs(p.keys) do
+        if env.registry[key] and not key:match("^select%.") and v:match("^%w+$") then binds[#binds+1]=key.."="..v end
+    end
+    table.sort(binds)
+    line("Botões fixados "..pins.." | atalhos "..table.concat(binds,", "))
+    line("Últimos eventos técnicos")
+    for _,event in ipairs(r.events) do line(event) end
+    return table.concat(lines,"\n")
+end
+return R
+end)()
 local total=0
 local function eq(a,b)
     total=total+1
@@ -394,8 +482,17 @@ local function click(t) find("TextButton",t).Activated:fire() end
 local function mount()
 local UIS=game:GetService("UserInputService")
 local http=game:GetService("HttpService")
-local player=game:GetService("Players").LocalPlayer
-local host=player:WaitForChild("PlayerGui")
+local players=game:GetService("Players")
+local player=players.LocalPlayer
+if not player and task then
+    for _=1,100 do
+        task.wait(.1)
+        player=players.LocalPlayer
+        if player then break end
+    end
+end
+assert(player,"Farol • aguarde o carregamento do jogador")
+local host=assert(player:WaitForChild("PlayerGui",15),"Farol • PlayerGui indisponível")
 local old=host:FindFirstChild("FarolLocal")
 if old then old:Destroy() end
 local file="Farol-v1.json"
@@ -432,7 +529,9 @@ local function log(s)
     if #logs>30 then table.remove(logs) end
 end
 local function tr(a,b) if p.lang=="en" then return b end return a end
+local diag=Report.new()
 local function setProfile(name)
+    diag=Report.new()
     db.current=name
     p=db.profiles[name]
     local held=keys.held
@@ -560,6 +659,59 @@ end)
 link(UIS.WindowFocusReleased,function() keys.held={} activeDrag=nil end)
 local registry,rows,pages={},{},{}
 local metrics={fps=0,ping="?",mem="?"}
+local runtime="Luau"
+if type(identifyexecutor)=="function" then
+    local ok,name=pcall(identifyexecutor)
+    if ok and type(name)=="string" then
+        local lower=name:lower()
+        for _,v in ipairs({"arceus","ayres","delta"}) do
+            if lower:find(v,1,true) then runtime=v break end
+        end
+    end
+end
+local function generate(reason)
+    local text=Report.format(diag,p,group,sim,{
+        runtime=runtime,reason=reason,touch=UIS.TouchEnabled,keyboard=UIS.KeyboardEnabled,
+        width=math.floor(gui.AbsoluteSize.X),height=math.floor(gui.AbsoluteSize.Y),
+        storage=memory and "RAM" or "JSON",connections=#connections,registry=registry,
+        page=page,visible=win.Visible})
+    diag.last=text
+    diag.reports=diag.reports+1
+    local via=Report.copy(text,{{"setclipboard",setclipboard},{"toclipboard",toclipboard}})
+    if via then
+        diag.result="Cópia solicitada • "..via
+    else
+        diag.errors=diag.errors+1
+        Report.event(diag,"clipboard_unavailable")
+        diag.result="Cópia indisponível • ver relatório no Console"
+    end
+    return diag.result
+end
+local function reportNow(reason)
+    local ok,result=pcall(generate,reason)
+    if ok then return result end
+    diag.errors=diag.errors+1
+    Report.event(diag,"report_error")
+    return "Erro ao gerar relatório"
+end
+local function preview()
+    if not diag.last then return "Gere o primeiro relatório" end
+    local modal=box(gui,"Frame","",0,0,1,1,black)
+    modal.Size=UDim2.fromScale(1,1)
+    modal.Active=true
+    local area=box(modal,"TextBox",diag.last,10,54,100,100,panel)
+    area.Size=UDim2.new(1,-20,1,-66)
+    area.MultiLine=true
+    area.ClearTextOnFocus=false
+    area.TextXAlignment=Enum.TextXAlignment.Left
+    area.TextYAlignment=Enum.TextYAlignment.Top
+    btn(modal,"Fechar",10,8,85,36,function() modal:Destroy() end)
+    btn(modal,"Selecionar tudo",105,8,164,36,function()
+        area:CaptureFocus()
+        area.CursorPosition=#area.Text+1
+        area.SelectionStart=1
+    end)
+end
 local function perfText()
     return "FPS "..metrics.fps.."    Ping "..metrics.ping.." ms    Lua "..metrics.mem.." MB"
 end
@@ -698,6 +850,14 @@ local function populate()
     row("Tema / Theme","theme",function() p.theme=p.theme%3+1 end)
     row("Tamanho / Size","resize",function() p.scale=p.scale<=.76 and 1 or p.scale-.12 end)
     tab=15
+    row("Relatório automático • 10 min","report.auto",function()
+        Core.toggle(p.flags,"reportOff")
+        diag.nextAt=diag.time+600
+    end,not p.flags.reportOff)
+    row("Copiar relatório agora","report.copy",function() return reportNow("manual") end)
+    row("Ver último relatório","report.view",preview)
+    row(diag.result or "O relatório substitui a área de transferência.")
+    row("Ambiente • "..runtime.." / "..(memory and "RAM" or "JSON"))
     row("Limpar histórico","clear",function() logs={} end)
     for _,s in ipairs(logs) do row(s) end
 end
@@ -754,7 +914,7 @@ local function drawField(r,y,w)
 end
 local function updateStatus()
     if keys.capture then status.Text=tr("Aperte uma tecla. Esc cancela.","Press a key. Esc cancels.") return end
-    status.Text=(memory and "RAM   " or "")..(logs[1] or db.current).."    •    "..math.floor(os.clock()-started).."s"
+    status.Text=(p.flags.reportOff and "" or (math.ceil(math.max(0,diag.nextAt-diag.time)).."s • "))..(memory and "RAM   " or "")..(logs[1] or db.current).."    •    "..math.floor(os.clock()-started).."s"
 end
 render=function(reset)
     if not live then return end
@@ -815,7 +975,11 @@ execute=function(id)
     local r=registry[id]
     if not r then return end
     if keys.capture then keys.capture=nil render() return end
+    diag.actions=diag.actions+1
+    local label=id:match("^select%.") and "select.profile" or id
+    Report.event(diag,"run "..label)
     local ok,msg=pcall(r.fn)
+    if not ok then diag.errors=diag.errors+1 Report.event(diag,"error "..label) end
     log(ok and (msg or r.t:match("^[^\n]+")) or ("Erro / "..tostring(msg)))
     save()
     render()
@@ -839,18 +1003,24 @@ link(gui:GetPropertyChangedSignal("AbsoluteSize"),function()
 end)
 local elapsed,frames=0,0
 link(game:GetService("RunService").Heartbeat,function(dt)
+    if not live then return end
+    if Report.advance(diag,dt,p.flags.reportOff) then
+        log(reportNow("automático"))
+        if win.Visible and page==15 then updatePending=true end
+    end
     elapsed=elapsed+dt frames=frames+1
     if elapsed<({2,1,.65})[p.mode] then return end
     metrics.fps=math.floor(frames/elapsed+.5)
     elapsed,frames=0,0
     pcall(function() metrics.mem=math.floor(gcinfo()/1024) end)
     pcall(function() metrics.ping=math.floor(player:GetNetworkPing()*1000) end)
+    Report.sample(diag,metrics)
     if win.Visible and statsLine and statsLine.Parent then statsLine.Text=perfText() end
     local busy=group.running or autoplan
     if group.running then
         group.leave=p.flags.leave
         local s=Group.tick(group)
-        if s~=group.last then log("SIM / "..s) group.last=s end
+        if s~=group.last then Report.event(diag,"group "..Group.stage(group)) log("SIM / "..s) group.last=s end
     end
     if autoplan and sim then
         local id,v=Planner.step(sim)
@@ -919,4 +1089,49 @@ second:Destroy()
 for _,e in ipairs({us.InputBegan,us.InputChanged,us.InputEnded,svc.RunService.Heartbeat}) do
     for _,c in ipairs(e.listeners) do eq(c.fn,nil) end
 end
+local copied={}
+local function fakeCopy(s) table.insert(copied,s) end
+local hb=svc.RunService.Heartbeat
+for _,name in ipairs({"Arceus X","Ayres-X","Delta"}) do
+    identifyexecutor=function() return name end
+    setclipboard=nil toclipboard=nil
+    if name=="Arceus X" then setclipboard=fakeCopy
+    elseif name=="Ayres-X" then toclipboard=fakeCopy
+    else setclipboard=function() error("unavailable") end toclipboard=fakeCopy end
+    local before=#copied
+    local screen=mount()
+    click("Console")
+    click("−")
+    hb:fire(599)
+    eq(#copied,before)
+    hb:fire(1)
+    eq(#copied,before+1)
+    eq(copied[#copied]:find("Teste",1,true),nil)
+    eq(copied[#copied]:find("DIAGNÓSTICO",1,true)~=nil,true)
+    eq(copied[#copied]:find(name:lower():match("^%a+"),1,true)~=nil,true)
+    hb:fire(600)
+    eq(#copied,before+2)
+    click("FAROL")
+    click("●  Relatório automático • 10 min")
+    hb:fire(700)
+    eq(#copied,before+2)
+    click("Copiar relatório agora")
+    eq(#copied,before+3)
+    click("Relatório automático • 10 min")
+    hb:fire(1802)
+    eq(#copied,before+4)
+    screen:Destroy()
+    hb:fire(600)
+    eq(#copied,before+4)
+end
+setclipboard=function() return false end
+toclipboard=nil
+local blocked=mount()
+click("Console")
+hb:fire(600)
+click("Ver último relatório")
+eq(find("TextButton","Selecionar tudo")~=nil,true)
+click("Fechar")
+blocked:Destroy()
+eq(Report.copy("x",{}),nil)
 print("PASS "..total)

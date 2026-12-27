@@ -52,5 +52,51 @@ second:Destroy()
 for _,e in ipairs({us.InputBegan,us.InputChanged,us.InputEnded,svc.RunService.Heartbeat}) do
     for _,c in ipairs(e.listeners) do eq(c.fn,nil) end
 end
+local copied={}
+local function fakeCopy(s) table.insert(copied,s) end
+local hb=svc.RunService.Heartbeat
+for _,name in ipairs({"Arceus X","Ayres-X","Delta"}) do
+    identifyexecutor=function() return name end
+    setclipboard=nil toclipboard=nil
+    if name=="Arceus X" then setclipboard=fakeCopy
+    elseif name=="Ayres-X" then toclipboard=fakeCopy
+    else setclipboard=function() error("unavailable") end toclipboard=fakeCopy end
+    local before=#copied
+    local screen=mount()
+    click("Console")
+    click("−")
+    hb:fire(599)
+    eq(#copied,before)
+    hb:fire(1)
+    eq(#copied,before+1)
+    eq(copied[#copied]:find("Teste",1,true),nil)
+    eq(copied[#copied]:find("DIAGNÓSTICO",1,true)~=nil,true)
+    eq(copied[#copied]:find(name:lower():match("^%a+"),1,true)~=nil,true)
+    hb:fire(600)
+    eq(#copied,before+2)
+    click("FAROL")
+    click("●  Relatório automático • 10 min")
+    hb:fire(700)
+    eq(#copied,before+2)
+    click("Copiar relatório agora")
+    eq(#copied,before+3)
+    click("Relatório automático • 10 min")
+    hb:fire(1802)
+    eq(#copied,before+4)
+    screen:Destroy()
+    hb:fire(600)
+    eq(#copied,before+4)
+end
+setclipboard=function() return false end
+toclipboard=nil
+local blocked=mount()
+click("Console")
+hb:fire(600)
+click("Ver último relatório")
+eq(find("TextButton","Selecionar tudo")~=nil,true)
+click("Fechar")
+blocked:Destroy()
+eq(Report.copy("x",{}),nil)
 print("PASS "..total)
+
 

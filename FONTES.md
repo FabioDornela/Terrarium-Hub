@@ -40,3 +40,8 @@ Consulta em 27/12/2026. As fontes são comunitárias e podem ficar desatualizada
 - https://bloxfruitswiki.org/wiki/sea-dungeon-entrance/
 - https://bloxfruitswiki.org/wiki/sea-dungeons/
 - https://www.gamersberg.com/blox-fruits/wiki/mechanics/dungeons
+
+## Compatibilidade 1.1
+
+- https://spdmteam.com/docs/functions#setclipboard • A documentação do Arceus X lista setclipboard e o alias toclipboard.
+- https://mkcheats.com/docs/ayres-x • Guia do MkCheats consultado na versão 2.0.7. Descreve abertura de arquivos Lua, exportação e restrição de clipboard nas opções de privacidade. Não foi possível confirmar um alias próprio em todas as versões. O programa testa as funções disponíveis sem modificar a privacidade do usuário.

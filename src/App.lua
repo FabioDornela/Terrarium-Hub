@@ -1,7 +1,16 @@
 local UIS=game:GetService("UserInputService")
 local http=game:GetService("HttpService")
-local player=game:GetService("Players").LocalPlayer
-local host=player:WaitForChild("PlayerGui")
+local players=game:GetService("Players")
+local player=players.LocalPlayer
+if not player and task then
+    for _=1,100 do
+        task.wait(.1)
+        player=players.LocalPlayer
+        if player then break end
+    end
+end
+assert(player,"Farol • aguarde o carregamento do jogador")
+local host=assert(player:WaitForChild("PlayerGui",15),"Farol • PlayerGui indisponível")
 local old=host:FindFirstChild("FarolLocal")
 if old then old:Destroy() end
 local file="Farol-v1.json"
@@ -38,7 +47,9 @@ local function log(s)
     if #logs>30 then table.remove(logs) end
 end
 local function tr(a,b) if p.lang=="en" then return b end return a end
+local diag=Report.new()
 local function setProfile(name)
+    diag=Report.new()
     db.current=name
     p=db.profiles[name]
     local held=keys.held
@@ -166,6 +177,59 @@ end)
 link(UIS.WindowFocusReleased,function() keys.held={} activeDrag=nil end)
 local registry,rows,pages={},{},{}
 local metrics={fps=0,ping="?",mem="?"}
+local runtime="Luau"
+if type(identifyexecutor)=="function" then
+    local ok,name=pcall(identifyexecutor)
+    if ok and type(name)=="string" then
+        local lower=name:lower()
+        for _,v in ipairs({"arceus","ayres","delta"}) do
+            if lower:find(v,1,true) then runtime=v break end
+        end
+    end
+end
+local function generate(reason)
+    local text=Report.format(diag,p,group,sim,{
+        runtime=runtime,reason=reason,touch=UIS.TouchEnabled,keyboard=UIS.KeyboardEnabled,
+        width=math.floor(gui.AbsoluteSize.X),height=math.floor(gui.AbsoluteSize.Y),
+        storage=memory and "RAM" or "JSON",connections=#connections,registry=registry,
+        page=page,visible=win.Visible})
+    diag.last=text
+    diag.reports=diag.reports+1
+    local via=Report.copy(text,{{"setclipboard",setclipboard},{"toclipboard",toclipboard}})
+    if via then
+        diag.result="Cópia solicitada • "..via
+    else
+        diag.errors=diag.errors+1
+        Report.event(diag,"clipboard_unavailable")
+        diag.result="Cópia indisponível • ver relatório no Console"
+    end
+    return diag.result
+end
+local function reportNow(reason)
+    local ok,result=pcall(generate,reason)
+    if ok then return result end
+    diag.errors=diag.errors+1
+    Report.event(diag,"report_error")
+    return "Erro ao gerar relatório"
+end
+local function preview()
+    if not diag.last then return "Gere o primeiro relatório" end
+    local modal=box(gui,"Frame","",0,0,1,1,black)
+    modal.Size=UDim2.fromScale(1,1)
+    modal.Active=true
+    local area=box(modal,"TextBox",diag.last,10,54,100,100,panel)
+    area.Size=UDim2.new(1,-20,1,-66)
+    area.MultiLine=true
+    area.ClearTextOnFocus=false
+    area.TextXAlignment=Enum.TextXAlignment.Left
+    area.TextYAlignment=Enum.TextYAlignment.Top
+    btn(modal,"Fechar",10,8,85,36,function() modal:Destroy() end)
+    btn(modal,"Selecionar tudo",105,8,164,36,function()
+        area:CaptureFocus()
+        area.CursorPosition=#area.Text+1
+        area.SelectionStart=1
+    end)
+end
 local function perfText()
     return "FPS "..metrics.fps.."    Ping "..metrics.ping.." ms    Lua "..metrics.mem.." MB"
 end
@@ -304,6 +368,14 @@ local function populate()
     row("Tema / Theme","theme",function() p.theme=p.theme%3+1 end)
     row("Tamanho / Size","resize",function() p.scale=p.scale<=.76 and 1 or p.scale-.12 end)
     tab=15
+    row("Relatório automático • 10 min","report.auto",function()
+        Core.toggle(p.flags,"reportOff")
+        diag.nextAt=diag.time+600
+    end,not p.flags.reportOff)
+    row("Copiar relatório agora","report.copy",function() return reportNow("manual") end)
+    row("Ver último relatório","report.view",preview)
+    row(diag.result or "O relatório substitui a área de transferência.")
+    row("Ambiente • "..runtime.." / "..(memory and "RAM" or "JSON"))
     row("Limpar histórico","clear",function() logs={} end)
     for _,s in ipairs(logs) do row(s) end
 end
@@ -360,7 +432,7 @@ local function drawField(r,y,w)
 end
 local function updateStatus()
     if keys.capture then status.Text=tr("Aperte uma tecla. Esc cancela.","Press a key. Esc cancels.") return end
-    status.Text=(memory and "RAM   " or "")..(logs[1] or db.current).."    •    "..math.floor(os.clock()-started).."s"
+    status.Text=(p.flags.reportOff and "" or (math.ceil(math.max(0,diag.nextAt-diag.time)).."s • "))..(memory and "RAM   " or "")..(logs[1] or db.current).."    •    "..math.floor(os.clock()-started).."s"
 end
 render=function(reset)
     if not live then return end
@@ -421,7 +493,11 @@ execute=function(id)
     local r=registry[id]
     if not r then return end
     if keys.capture then keys.capture=nil render() return end
+    diag.actions=diag.actions+1
+    local label=id:match("^select%.") and "select.profile" or id
+    Report.event(diag,"run "..label)
     local ok,msg=pcall(r.fn)
+    if not ok then diag.errors=diag.errors+1 Report.event(diag,"error "..label) end
     log(ok and (msg or r.t:match("^[^\n]+")) or ("Erro / "..tostring(msg)))
     save()
     render()
@@ -445,18 +521,24 @@ link(gui:GetPropertyChangedSignal("AbsoluteSize"),function()
 end)
 local elapsed,frames=0,0
 link(game:GetService("RunService").Heartbeat,function(dt)
+    if not live then return end
+    if Report.advance(diag,dt,p.flags.reportOff) then
+        log(reportNow("automático"))
+        if win.Visible and page==15 then updatePending=true end
+    end
     elapsed=elapsed+dt frames=frames+1
     if elapsed<({2,1,.65})[p.mode] then return end
     metrics.fps=math.floor(frames/elapsed+.5)
     elapsed,frames=0,0
     pcall(function() metrics.mem=math.floor(gcinfo()/1024) end)
     pcall(function() metrics.ping=math.floor(player:GetNetworkPing()*1000) end)
+    Report.sample(diag,metrics)
     if win.Visible and statsLine and statsLine.Parent then statsLine.Text=perfText() end
     local busy=group.running or autoplan
     if group.running then
         group.leave=p.flags.leave
         local s=Group.tick(group)
-        if s~=group.last then log("SIM / "..s) group.last=s end
+        if s~=group.last then Report.event(diag,"group "..Group.stage(group)) log("SIM / "..s) group.last=s end
     end
     if autoplan and sim then
         local id,v=Planner.step(sim)
@@ -470,3 +552,4 @@ end)
 log(tr("Dados manuais • simulação local","Manual data • local simulation"))
 render(true)
 return gui
+

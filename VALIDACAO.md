@@ -2,7 +2,7 @@
 
 ## Executado
 
-O pacote foi montado com Node e compilado em memória pelo interpretador Fengari, sem iniciar o Roblox. A suíte fez 179 verificações, todas aprovadas. O total inclui verificações repetidas para cada segredo e conexão. Não representa 179 testes independentes de aparelho.
+O pacote foi montado com Node e compilado em memória pelo interpretador Fengari, sem iniciar o Roblox. A suíte fez 211 verificações, todas aprovadas. O total inclui verificações repetidas para cada segredo e conexão. Não representa 211 testes independentes de aparelho.
 
 - Captura, cancelamento, tecla repetida, campo de texto, conflito, remoção e mudança visual por teclado e clique.
 - Validação de tabelas de perfil, versão incompatível, cópia independente e limites de posição.
@@ -11,9 +11,11 @@ O pacote foi montado com Node e compilado em memória pelo interpretador Fengari
 - Montagem das 15 abas em objetos simulados, reinicialização, minimizar, restaurar e desligar conexões externas.
 - O ambiente simulado não fornece funções de arquivo. O caminho em memória foi exercitado.
 
+- 32 verificações adicionais em 1.1. Relógio virtual, funções de cópia simuladas, ausência, erro ou recusa, pausa, cópia manual, retomada, intervalo longo sem repetição em rajada, tela minimizada, ausência do nome do jogador e encerramento. Os nomes dos três executores foram simulados, sem usar seus binários.
+
 ## Limites
 
-Não houve teste no Delta, Android ou Roblox real. Falta validar foco do teclado Bluetooth, toque e arraste, sobreposição e escala visual, desempenho, uso prolongado, coleta de lixo, JSON real do HttpService, permissões e recuperação de arquivos no aparelho. O inglês é parcial. As estatísticas de jogo e objetivos são registros manuais, exceto nome e métricas disponíveis. Não há leitura de inventário do servidor, farm, combate, vitória de Trial, execução em contas externas ou sincronização pela rede. A simulação de grupo simplifica as fases. Não modela dano, espólios, regras especiais de cada raça ou tempos e probabilidades reais. O checklist de estilos inclui os requisitos principais e não estima todos os custos intermediários. A rota final do portal tem evidência comunitária, sem confirmação no cliente.
+Não houve teste no Arceus X, Ayres-X, Delta, Android ou Roblox real. Falta validar foco do teclado Bluetooth, toque e arraste, sobreposição e escala visual, desempenho, uso prolongado, coleta de lixo, JSON real do HttpService, permissões e recuperação de arquivos no aparelho. O inglês é parcial. As estatísticas de jogo e objetivos são registros manuais, exceto nome e métricas disponíveis. Não há leitura de inventário do servidor, farm, combate, vitória de Trial, execução em contas externas ou sincronização pela rede. A simulação de grupo simplifica as fases. Não modela dano, espólios, regras especiais de cada raça ou tempos e probabilidades reais. O checklist de estilos inclui os requisitos principais e não estima todos os custos intermediários. A rota final do portal tem evidência comunitária, sem confirmação no cliente.
 
 ## Roteiro de aparelho
 
@@ -22,3 +24,4 @@ Não houve teste no Delta, Android ou Roblox real. Falta validar foco do teclado
 3. Exporte um perfil de teste, encerre, reabra e compare os campos. Teste recuperação com cópias descartáveis.
 4. Repita abrir e fechar vinte vezes e acompanhe memória e tempo de quadro antes de concluir sobre vazamentos.
 5. Confirme as etapas de cada missão contra a atualização vigente.
+
